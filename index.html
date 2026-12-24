@@ -18,6 +18,9 @@ th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left}
 .pocket img{width:100%;height:100%;object-fit:contain;min-height:0}button.pocket{grid-template-rows:100%}
 </style></head><body><main>
 <h1>My card binder</h1>
+<div class="bar"><span id="who">Not signed in. Cards stay in this browser.</span>
+<form id="login" style="display:contents"><input id="email" type="email" placeholder="Email" required aria-label="Email"><input id="pw" type="password" placeholder="Password" required aria-label="Password"><button>Sign in</button></form>
+<button id="sy" hidden>Sync now</button><button id="outb" hidden>Sign out</button></div>
 <form id="f"></form>
 <div class="bar">
  <button id="vt">Table</button><button id="vb">Binder</button>
@@ -27,13 +30,14 @@ th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left}
 </div>
 <div id="out"></div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script>
 const H=['ID','Status','Name (EN)','Name (JP)','Set code','Set name','Card number','Rarity','Language','Edition','Condition','Grade','Quantity','Price paid (VND)','Date acquired','Market value (VND)','Value checked on','Storage location','Notes'];
 const OPT={Status:['Owned','Considering','For sale','Sold'],Language:['JP','EN','VN','Other'],Edition:['1st','Unlimited','Not applicable'],Condition:['A','A-','B','C','Damaged']};
 const KEY='cardBinder',$=id=>document.getElementById(id);
 let cards=[],view='t',editing=null,page=0,locked=false;
 try{cards=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){locked=true;alert('Saved cards could not be read, so nothing will be saved. Export a CSV before you leave.')}
-function save(){if(locked)return;try{localStorage.setItem(KEY,JSON.stringify(cards))}catch(e){alert('Could not save in this browser. Export a CSV now.')}}
+function save(){if(locked)return;try{localStorage.setItem(KEY,JSON.stringify(cards.map(({url,img,...c})=>c.synced?c:{...c,img})))}catch(e){alert('Could not save in this browser. Export a CSV now.')}}
 function el(tag,text,props){const e=document.createElement(tag);if(text!=null)e.textContent=text;return Object.assign(e,props)}
 function form(c={}){const f=$('f');f.replaceChildren();
  H.slice(1).forEach(h=>{const l=el('label',h);let i;
@@ -45,11 +49,14 @@ function form(c={}){const f=$('f');f.replaceChildren();
  if(editing)f.append(el('button','Cancel',{type:'button',onclick:()=>{editing=null;form()}}))}
 const shrink=file=>new Promise((ok,no)=>{const img=new Image(),u=URL.createObjectURL(file);img.onerror=no;img.onload=()=>{const s=Math.min(1,400/img.height),c=el('canvas',null,{width:img.width*s,height:img.height*s});c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.75))};img.src=u});
 $('f').onsubmit=async e=>{e.preventDefault();const d=new FormData(e.target),old=cards.find(c=>c.ID===editing);
- const c={ID:editing||String(Date.now()),img:old&&old.img};H.slice(1).forEach(h=>c[h]=d.get(h));
+ const c={ID:editing||String(Date.now()),img:old&&old.img,url:old&&old.url,hasPhoto:old&&old.hasPhoto};H.slice(1).forEach(h=>c[h]=d.get(h));
  const p=$('photo').files[0];if(p)try{c.img=await shrink(p)}catch(x){alert('That photo could not be read. Try a JPG or PNG.')}
- if(old)cards[cards.indexOf(old)]=c;else cards.push(c);editing=null;save();form();draw()};
+ if(old)cards[cards.indexOf(old)]=c;else cards.push(c);editing=null;save();form();draw();sync()};
 function edit(c){editing=c.ID;form(c);scrollTo(0,0)}
-function remove(c){if(!confirm('Delete '+c['Name (EN)']+'?'))return;cards=cards.filter(x=>x!==c);if(editing===c.ID){editing=null;form()}save();draw()}
+function remove(c){if(!confirm('Delete '+c['Name (EN)']+'?'))return;
+ if((c.synced||c.hasPhoto)&&!user)return alert('Sign in first so this card is also deleted online.');
+ queue(async()=>{if(user){check(await db.from('binder_cards').delete().eq('id',c.ID));if(c.hasPhoto)check(await db.storage.from('card-photos').remove([path(c.ID)]))}
+  cards=cards.filter(x=>x.ID!==c.ID);if(editing===c.ID){editing=null;form()}save();draw()})}
 function draw(){const q=$('q').value.toLowerCase(),list=cards.filter(c=>H.some(h=>String(c[h]||'').toLowerCase().includes(q))),out=$('out');
  out.replaceChildren();$('vt').className=view==='t'?'on':'';$('vb').className=view==='b'?'on':'';
  const owned=list.filter(c=>c.Status==='Owned'||c.Status==='For sale');
@@ -63,7 +70,7 @@ function draw(){const q=$('q').value.toLowerCase(),list=cards.filter(c=>H.some(h
  const pages=Math.ceil(list.length/9);page=Math.max(0,Math.min(page,pages-1));
  const grid=el('div',null,{className:'binder'});
  for(let i=0;i<9;i++){const c=list[page*9+i],p=el(c?'button':'div',null,{className:'pocket'});
-  if(c){p.onclick=()=>edit(c);p.title='Edit '+c['Name (EN)'];p.append(c.img?el('img',null,{src:c.img,alt:c['Name (EN)']}):el('span',`${c['Name (EN)']} ${c['Card number']||''}`))}
+  if(c){p.onclick=()=>edit(c);p.title='Edit '+c['Name (EN)'];p.append(c.img||c.url?el('img',null,{src:c.img||c.url,alt:c['Name (EN)']}):el('span',`${c['Name (EN)']} ${c['Card number']||''}`))}
   grid.append(p)}
  const nav=el('div',null,{className:'bar'});nav.append(el('button','Previous page',{onclick:()=>{page--;draw()}}),el('span',`Page ${page+1} of ${pages}`),el('button','Next page',{onclick:()=>{page++;draw()}}));
  out.append(grid,nav)}
@@ -81,6 +88,27 @@ $('im').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;const [head,...rows]=parse(await file.text());e.target.value='';
  if(!head||!head.includes('Name (EN)'))return alert('This CSV needs a "Name (EN)" column.');
  rows.filter(r=>r.some(Boolean)).forEach((r,n)=>{const c={};head.forEach((h,i)=>{if(H.includes(h))c[h]=r[i]});c.ID=c.ID||Date.now()+'-'+n;
-  const i=cards.findIndex(x=>x.ID===c.ID);if(i<0)cards.push(c);else cards[i]={...cards[i],...c}});save();draw()};
+  const i=cards.findIndex(x=>x.ID===c.ID);if(i<0)cards.push(c);else cards[i]={...cards[i],...c,synced:false}});save();draw();sync()};
+const db=window.supabase&&window.supabase.createClient('https://ukcucvbxzalszazjkbxv.supabase.co','sb_publishable_bxIlA-PmiJ7olDC1dCKBXA_HdiQ2d4t');
+let user=null,chain=Promise.resolve();
+const path=id=>user.id+'/'+id+'.jpg',check=r=>{if(r.error)throw r.error;return r.data};
+function queue(job){chain=chain.then(job).catch(e=>{$('who').textContent='Sync failed: '+e.message});return chain}
+function sync(){return queue(async()=>{if(!user)return;$('who').textContent='Syncing';
+ for(const c of cards.filter(x=>!x.synced)){const {img,url,synced,...data}=c;
+  if(img){check(await db.storage.from('card-photos').upload(path(c.ID),await(await fetch(img)).blob(),{upsert:true,contentType:'image/jpeg'}));data.hasPhoto=c.hasPhoto=true}
+  check(await db.from('binder_cards').upsert({id:c.ID,data,updated_at:new Date().toISOString()},{onConflict:'user_id,id'}));c.synced=true}
+ const rows=[];for(let from=0;;from+=1000){const part=check(await db.from('binder_cards').select('data').order('id').range(from,from+999));rows.push(...part);if(part.length<1000)break}
+ const remote=rows.map(r=>({...r.data,synced:true})),withPhoto=remote.filter(c=>c.hasPhoto);
+ if(withPhoto.length){const links=check(await db.storage.from('card-photos').createSignedUrls(withPhoto.map(c=>path(c.ID)),86400));withPhoto.forEach((c,i)=>c.url=links[i].signedUrl)}
+ const pending=cards.filter(x=>!x.synced),ids=new Set(pending.map(c=>c.ID));
+ cards=[...remote.filter(c=>!ids.has(c.ID)),...pending];save();draw();$('who').textContent='Synced as '+user.email})}
+function signedIn(u){user=u;$('login').style.display=u?'none':'contents';$('sy').hidden=$('outb').hidden=!u;
+ if(u)sync();else $('who').textContent='Not signed in. Cards stay in this browser.'}
+$('login').onsubmit=async e=>{e.preventDefault();const r=await db.auth.signInWithPassword({email:$('email').value,password:$('pw').value});
+ if(r.error)$('who').textContent='Sign-in failed: '+r.error.message;else $('pw').value=''};
+$('sy').onclick=sync;
+$('outb').onclick=async()=>{await chain;await db.auth.signOut();cards=cards.filter(c=>!c.synced);editing=null;save();form();draw()};
 form();draw();
+if(db)db.auth.onAuthStateChange((ev,s)=>{if(ev!=='TOKEN_REFRESHED')setTimeout(()=>{if((s&&s.user&&s.user.id)!==(user&&user.id))signedIn(s&&s.user)})});
+else{$('who').textContent='Sync is unavailable. Cards stay in this browser.';$('login').style.display='none'}
 </script></body></html>
