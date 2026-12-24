@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My card binder</title>
+<style>
+:root{color-scheme:light;--bg:#eef1f6;--panel:#fff;--ink:#172038;--line:#c5ccdb;--accent:#1f4aa8;--gold:#c99a3c;--page:#202b4d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10162a;--panel:#1a2340;--ink:#e8ecf7;--line:#38446a;--accent:#8fb0ff;--page:#080d1c}}
+*{box-sizing:border-box}body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1000px;margin:auto}h1{margin:0 0 12px;border-bottom:4px solid var(--gold)}
+button,input,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+button{cursor:pointer}button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+form{background:var(--panel);padding:12px;border-radius:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+label{display:grid;gap:2px;font-size:13px}input,select{width:100%;min-width:0}.bar input{width:220px}
+.scroll{overflow-x:auto;background:var(--panel)}table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left}
+.binder{background:var(--page);padding:14px;border-radius:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:640px;margin:auto}
+.pocket{aspect-ratio:63/88;border:1px solid #66739c;border-radius:8px;color:#fff;background:#ffffff0d;padding:4px;overflow:hidden;display:grid;place-content:center;text-align:center;font-size:12px}
+.pocket img{width:100%;height:100%;object-fit:contain;min-height:0}button.pocket{grid-template-rows:100%}
+</style></head><body><main>
+<h1>My card binder</h1>
+<form id="f"></form>
+<div class="bar">
+ <button id="vt">Table</button><button id="vb">Binder</button>
+ <input id="q" placeholder="Search cards" aria-label="Search cards">
+ <button id="ex">Export CSV</button><button id="im">Import CSV</button><input id="file" type="file" accept=".csv" hidden>
+ <span id="sum"></span>
+</div>
+<div id="out"></div>
+</main>
+<script>
+const H=['ID','Status','Name (EN)','Name (JP)','Set code','Set name','Card number','Rarity','Language','Edition','Condition','Grade','Quantity','Price paid (VND)','Date acquired','Market value (VND)','Value checked on','Storage location','Notes'];
+const OPT={Status:['Owned','Considering','For sale','Sold'],Language:['JP','EN','VN','Other'],Edition:['1st','Unlimited','Not applicable'],Condition:['A','A-','B','C','Damaged']};
+const KEY='cardBinder',$=id=>document.getElementById(id);
+let cards=[],view='t',editing=null,page=0,locked=false;
+try{cards=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){locked=true;alert('Saved cards could not be read, so nothing will be saved. Export a CSV before you leave.')}
+function save(){if(locked)return;try{localStorage.setItem(KEY,JSON.stringify(cards))}catch(e){alert('Could not save in this browser. Export a CSV now.')}}
+function el(tag,text,props){const e=document.createElement(tag);if(text!=null)e.textContent=text;return Object.assign(e,props)}
+function form(c={}){const f=$('f');f.replaceChildren();
+ H.slice(1).forEach(h=>{const l=el('label',h);let i;
+  if(OPT[h]){i=el('select');const o=[...OPT[h]];if(c[h]&&!o.includes(c[h]))o.push(c[h]);o.forEach(v=>i.add(new Option(v,v)))}
+  else i=el('input',null,{type:/Date|checked/.test(h)?'date':/VND|Quantity/.test(h)?'number':'text'});
+  i.name=h;if(c[h])i.value=c[h];else if(h==='Quantity')i.value=1;if(h==='Name (EN)')i.required=true;l.append(i);f.append(l)});
+ f.append(el('label','Photo (kept in this browser only)'));f.lastChild.append(el('input',null,{type:'file',accept:'image/*',id:'photo'}));
+ f.append(el('button',editing?'Save changes':'Add card'));
+ if(editing)f.append(el('button','Cancel',{type:'button',onclick:()=>{editing=null;form()}}))}
+const shrink=file=>new Promise((ok,no)=>{const img=new Image(),u=URL.createObjectURL(file);img.onerror=no;img.onload=()=>{const s=Math.min(1,400/img.height),c=el('canvas',null,{width:img.width*s,height:img.height*s});c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.75))};img.src=u});
+$('f').onsubmit=async e=>{e.preventDefault();const d=new FormData(e.target),old=cards.find(c=>c.ID===editing);
+ const c={ID:editing||String(Date.now()),img:old&&old.img};H.slice(1).forEach(h=>c[h]=d.get(h));
+ const p=$('photo').files[0];if(p)try{c.img=await shrink(p)}catch(x){alert('That photo could not be read. Try a JPG or PNG.')}
+ if(old)cards[cards.indexOf(old)]=c;else cards.push(c);editing=null;save();form();draw()};
+function edit(c){editing=c.ID;form(c);scrollTo(0,0)}
+function remove(c){if(!confirm('Delete '+c['Name (EN)']+'?'))return;cards=cards.filter(x=>x!==c);if(editing===c.ID){editing=null;form()}save();draw()}
+function draw(){const q=$('q').value.toLowerCase(),list=cards.filter(c=>H.some(h=>String(c[h]||'').toLowerCase().includes(q))),out=$('out');
+ out.replaceChildren();$('vt').className=view==='t'?'on':'';$('vb').className=view==='b'?'on':'';
+ const owned=list.filter(c=>c.Status==='Owned'||c.Status==='For sale');
+ const total=h=>owned.reduce((s,c)=>s+(+c[h]||0),0).toLocaleString();
+ $('sum').textContent=`Owned: ${owned.reduce((s,c)=>s+(+c.Quantity||0),0)} cards, paid ${total('Price paid (VND)')} VND, value ${total('Market value (VND)')} VND`;
+ if(!list.length){out.append(el('p',cards.length?'No cards match your search.':'No cards yet. Add one above or import your CSV.'));return}
+ if(view==='t'){const cols=['Name (EN)','Set code','Card number','Edition','Condition','Status','Quantity','Price paid (VND)','Market value (VND)','Storage location'];
+  const t=el('table'),head=t.insertRow();[...cols,''].forEach(h=>head.append(el('th',h)));
+  list.forEach(c=>{const r=t.insertRow();cols.forEach(h=>r.insertCell().textContent=c[h]||'');r.insertCell().append(el('button','Edit',{onclick:()=>edit(c)}),el('button','Delete',{onclick:()=>remove(c)}))});
+  const w=el('div',null,{className:'scroll'});w.append(t);out.append(w);return}
+ const pages=Math.ceil(list.length/9);page=Math.max(0,Math.min(page,pages-1));
+ const grid=el('div',null,{className:'binder'});
+ for(let i=0;i<9;i++){const c=list[page*9+i],p=el(c?'button':'div',null,{className:'pocket'});
+  if(c){p.onclick=()=>edit(c);p.title='Edit '+c['Name (EN)'];p.append(c.img?el('img',null,{src:c.img,alt:c['Name (EN)']}):el('span',`${c['Name (EN)']} ${c['Card number']||''}`))}
+  grid.append(p)}
+ const nav=el('div',null,{className:'bar'});nav.append(el('button','Previous page',{onclick:()=>{page--;draw()}}),el('span',`Page ${page+1} of ${pages}`),el('button','Next page',{onclick:()=>{page++;draw()}}));
+ out.append(grid,nav)}
+$('vt').onclick=()=>{view='t';draw()};$('vb').onclick=()=>{view='b';draw()};$('q').oninput=()=>{page=0;draw()};
+$('ex').onclick=()=>{const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+ const text='\ufeff'+[H,...cards.map(c=>H.map(h=>c[h]))].map(r=>r.map(cell).join(',')).join('\r\n');
+ el('a',null,{href:URL.createObjectURL(new Blob([text],{type:'text/csv'})),download:'pokemon_card_collection.csv'}).click()};
+function parse(t){const rows=[];let row=[],v='',q=false;t=t.replace(/^\ufeff/,'');
+ for(let i=0;i<t.length;i++){const ch=t[i];
+  if(q){if(ch!=='"')v+=ch;else if(t[i+1]==='"'){v+='"';i++}else q=false}
+  else if(ch==='"')q=true;else if(ch===','){row.push(v);v=''}
+  else if(ch==='\n'){row.push(v);rows.push(row);row=[];v=''}else if(ch!=='\r')v+=ch}
+ if(v||row.length){row.push(v);rows.push(row)}return rows}
+$('im').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;const [head,...rows]=parse(await file.text());e.target.value='';
+ if(!head||!head.includes('Name (EN)'))return alert('This CSV needs a "Name (EN)" column.');
+ rows.filter(r=>r.some(Boolean)).forEach((r,n)=>{const c={};head.forEach((h,i)=>{if(H.includes(h))c[h]=r[i]});c.ID=c.ID||Date.now()+'-'+n;
+  const i=cards.findIndex(x=>x.ID===c.ID);if(i<0)cards.push(c);else cards[i]={...cards[i],...c}});save();draw()};
+form();draw();
+</script></body></html>
