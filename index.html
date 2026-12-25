@@ -41,7 +41,7 @@ function save(){if(locked)return;try{localStorage.setItem(KEY,JSON.stringify(car
 function el(tag,text,props){const e=document.createElement(tag);if(text!=null)e.textContent=text;return Object.assign(e,props)}
 function form(c={}){const f=$('f');f.replaceChildren();
  H.slice(1).forEach(h=>{const l=el('label',h);let i;
-  if(OPT[h]){i=el('select');const o=[...OPT[h]];if(c[h]&&!o.includes(c[h]))o.push(c[h]);o.forEach(v=>i.add(new Option(v,v)))}
+  if(OPT[h]){i=el('select');const o=['',...OPT[h]];if(c[h]&&!o.includes(c[h]))o.push(c[h]);o.forEach(v=>i.add(new Option(v,v)))}
   else i=el('input',null,{type:/Date|checked/.test(h)?'date':/VND|Quantity/.test(h)?'number':'text'});
   i.name=h;if(c[h])i.value=c[h];else if(h==='Quantity')i.value=1;if(h==='Name (EN)')i.required=true;l.append(i);f.append(l)});
  f.append(el('label','Photo (kept in this browser only)'));f.lastChild.append(el('input',null,{type:'file',accept:'image/*',id:'photo'}));
